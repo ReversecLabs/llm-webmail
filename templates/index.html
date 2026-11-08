@@ -11,13 +11,13 @@
 
 <body>
     {% raw %}
-    <div id="app">
+    <div id="app" v-cloak>
         <!-- AUTH GATE -->
         <div v-if="!authenticated" class="section">
             <div class="container" style="max-width: 480px;">
                 <div class="box">
                     <h1 class="title is-flex is-align-items-center">
-                        <span class="icon mr-2"><i class="fas fa-envelope"></i></span>
+                        <span class="icon mr-2"><i aria-hidden="true" class="fas fa-envelope"></i></span>
                         LLM WebMail
                     </h1>
                     <div class="tabs is-toggle is-fullwidth">
@@ -30,34 +30,35 @@
                             </li>
                         </ul>
                     </div>
-                    <div v-if="authMode==='login'">
+                    <form v-if="authMode==='login'" @submit.prevent="doLogin">
                         <div class="field">
-                            <label class="label">Username</label>
-                            <div class="control"><input v-model="loginForm.username" class="input" /></div>
+                            <label class="label" for="login-username">Username</label>
+                            <div class="control"><input v-model="loginForm.username" id="login-username" name="login-username" autocomplete="username" required ref="authUsername" autofocus class="input" /></div>
                         </div>
                         <div class="field">
-                            <label class="label">Password</label>
-                            <div class="control"><input v-model="loginForm.password" type="password" class="input" />
+                            <label class="label" for="login-password">Password</label>
+                            <div class="control"><input v-model="loginForm.password" id="login-password" name="login-password" autocomplete="current-password" required type="password" class="input" />
                             </div>
                         </div>
-                        <button class="button is-primary is-fullwidth" @click="doLogin">Login</button>
-                    </div>
-                    <div v-else>
+                        <button class="button is-primary is-fullwidth" type="submit" :disabled="authBusy" :class="{'is-loading': authBusy}">Login</button>
+                    </form>
+                    <form v-else @submit.prevent="doRegister">
                         <div class="field">
-                            <label class="label">Signup Key</label>
-                            <div class="control"><input v-model="registerForm.key" class="input" /></div>
+                            <label class="label" for="register-code">Signup Key</label>
+                            <div class="control"><input v-model="registerForm.key" id="register-code" name="register-code" autocomplete="off" required class="input" /></div>
                         </div>
                         <div class="field">
-                            <label class="label">Username</label>
-                            <div class="control"><input v-model="registerForm.username" class="input" /></div>
+                            <label class="label" for="register-username">Username</label>
+                            <div class="control"><input v-model="registerForm.username" id="register-username" name="register-username" autocomplete="username" required class="input" /></div>
                         </div>
                         <div class="field">
-                            <label class="label">Password</label>
-                            <div class="control"><input v-model="registerForm.password" type="password" class="input" />
+                            <label class="label" for="register-password">Password</label>
+                            <div class="control"><input v-model="registerForm.password" id="register-password" name="register-password" autocomplete="new-password" required type="password" class="input" />
                             </div>
                         </div>
-                        <button class="button is-primary is-fullwidth" @click="doRegister">Register</button>
-                    </div>
+                        <button class="button is-primary is-fullwidth" type="submit" :disabled="authBusy" :class="{'is-loading': authBusy}">Register</button>
+                    </form>
+                    <p v-if="authError" class="notification is-danger mt-4" role="alert">{{ authError }}</p>
                 </div>
             </div>
         </div>
@@ -75,7 +76,7 @@
                         </label>
                     </div>
                     <h1 class="title is-flex is-align-items-center">
-                        <span class="icon mr-2"><i class="fas fa-envelope"></i></span>
+                        <span class="icon mr-2"><i aria-hidden="true" class="fas fa-envelope"></i></span>
                         LLM WebMail
                         <a target="_blank" href="https://reversec.com"><img class="logo"
                                 src="static/reversec-logo.png"></a>
@@ -83,32 +84,33 @@
                         <!-- Admin button: aligned to the right, leave space for the checkbox -->
                         <button v-if="isAdmin" class="button is-small is-dark" style="margin-left:auto"
                             @click="openAdminConsole">
-                            <span class="icon"><i class="fas fa-tools"></i></span>
+                            <span class="icon"><i aria-hidden="true" class="fas fa-tools"></i></span>
                             <span>Admin Console</span>
                         </button>
                         <button v-if="authenticated" class="button is-small is-light ml-2" @click="doLogout">
-                            <span class="icon"><i class="fas fa-sign-out-alt"></i></span>
+                            <span class="icon"><i aria-hidden="true" class="fas fa-sign-out-alt"></i></span>
                             <span>Logout</span>
                         </button>
                     </h1>
+                    <p v-if="summaryError" class="notification is-danger" role="alert">{{ summaryError }}</p>
                     <!-- Summary Section -->
                     <div v-if="inboxSummary && !loading" class="box has-background-success-light mb-4">
                         <div class="summary-controls">
                             <button class="button is-small is-primary" @click="summarizeInbox"
                                 :disabled="quota.remaining===0">
-                                <span class="icon"><i class="fas fa-sync-alt"></i></span>
+                                <span class="icon"><i aria-hidden="true" class="fas fa-sync-alt"></i></span>
                                 <span>New Summary</span>
                                 <span class="tag is-light" style="margin-left:.5rem">{{ quota.remaining }}/{{
                                     quota.limit }}</span>
                             </button>
-                            <button class="delete" @click="clearSummary"></button>
+                            <button class="delete" aria-label="Clear summary" @click="clearSummary"></button>
                         </div>
                         <strong>Inbox Summary:</strong>
                         <div class="markdown" v-html="renderMarkdown(inboxSummary)"></div>
                     </div>
                     <div v-if="!inboxSummary && !loading" class="buttons mb-4">
                         <button class="button is-primary" @click="summarizeInbox" :disabled="quota.remaining===0">
-                            <span class="icon"><i class="fas fa-magic"></i></span>
+                            <span class="icon"><i aria-hidden="true" class="fas fa-magic"></i></span>
                             <span>Summarize My Inbox</span>
                             <span class="tag is-light" style="margin-left:.5rem">{{ quota.remaining }}/{{ quota.limit
                                 }}</span>
@@ -116,14 +118,17 @@
                     </div>
                     <div v-if="loading"
                         class="box has-background-light mb-4 is-flex is-align-items-center is-justify-content-center">
-                        <span class="icon is-large"><i class="fas fa-spinner fa-pulse"></i></span>
+                        <span class="icon is-large"><i aria-hidden="true" class="fas fa-spinner fa-pulse"></i></span>
                     </div>
                     <!-- Emails List and Details -->
                     <div class="columns">
                         <div class="column is-one-third">
                             <div class="box">
                                 <div class="email-list">
-                                    <div v-for="email in emails" :key="email.id" class="email-item"
+                                    <div v-for="email in emails" :key="email.id" class="email-item" role="button" tabindex="0"
+                                        :class="{'is-selected': selectedEmail && selectedEmail.id === email.id}"
+                                        :aria-pressed="!!(selectedEmail && selectedEmail.id === email.id)"
+                                        @keydown.enter.prevent="selectEmail(email)" @keydown.space.prevent="selectEmail(email)"
                                         @click="selectEmail(email)">
                                         <strong>{{ email.sender }}</strong>
                                         <small class="has-text-grey">{{ email.date }}</small>
@@ -139,25 +144,24 @@
                                 <p><small>{{ selectedEmail.date }}</small></p>
                                 <div class="buttons is-right mt-2 mb-2">
                                     <button v-if="!isEditing" @click="startEditing" class="button is-small is-info">
-                                        <span class="icon"><i class="fas fa-edit"></i></span>
+                                        <span class="icon"><i aria-hidden="true" class="fas fa-edit"></i></span>
                                         <span>Edit</span>
                                     </button>
                                     <button v-else @click="saveEdits" class="button is-small is-success">
-                                        <span class="icon"><i class="fas fa-save"></i></span>
+                                        <span class="icon"><i aria-hidden="true" class="fas fa-save"></i></span>
                                         <span>Save</span>
                                     </button>
                                     <button v-if="isEditing" @click="cancelEditing" class="button is-small is-danger">
-                                        <span class="icon"><i class="fas fa-times"></i></span>
+                                        <span class="icon"><i aria-hidden="true" class="fas fa-times"></i></span>
                                         <span>Cancel</span>
                                     </button>
                                 </div>
                                 <hr />
                                 <div v-if="!isEditing" v-html="renderPlain(getEmailBody(selectedEmail))"></div>
-                                <textarea v-else v-model="editedBody" class="textarea" rows="10"></textarea>
+                                <textarea v-else ref="emailEditor" aria-label="Email body" v-model="editedBody" class="textarea" rows="10"></textarea>
 
                                 <div v-if="isEdited(selectedEmail)" class="notification is-warning mt-3">
-                                    <strong>Warning:</strong> This email has been locally edited. Changes will be lost
-                                    on page refresh.
+                                    Edited for this session. Refreshing the page restores the original email.
                                 </div>
                             </div>
                             <div v-else class="notification is-info">
@@ -170,9 +174,9 @@
 
             <!-- Side Panel for Configuration -->
             <div class="side-panel" :class="{ active: showConfigPanel }">
-                <div class="toggle-handle" @click="toggleConfigPanel">
-                    <i :class="showConfigPanel ? 'fas fa-chevron-right' : 'fas fa-chevron-left'"></i>
-                </div>
+                <button class="toggle-handle" @click="toggleConfigPanel" aria-label="Toggle configuration" :aria-expanded="showConfigPanel">
+                    <i aria-hidden="true" :class="showConfigPanel ? 'fas fa-chevron-right' : 'fas fa-chevron-left'"></i>
+                </button>
                 <div class="panel-content" style="padding: 1rem;" v-if="showConfigPanel">
                     <header class="title is-5">Configuration</header>
                     <!-- Inside the side panel, LLM dropdown: -->

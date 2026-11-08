@@ -135,3 +135,24 @@ pre.content,
 
 /* nuke any old fixed positioning we added earlier */
 .admin-console-button { position: static !important; }
+
+/* Keyboard navigation and readable editing controls. */
+[v-cloak] { display: none; }
+button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible {
+    outline: 3px solid #446bb0; outline-offset: 3px;
+}
+.notification[role="alert"] { overflow-wrap: anywhere; }
+
+.top-right { position: static; display: flex; justify-content: flex-end; margin-bottom: 1rem; }
+.content-wrapper { padding-top: 1.25rem; }
+.toggle-handle { border: 0; cursor: pointer; }
+.email-list .email-item { border-radius: 6px; }
+textarea[aria-label="Email body"] { font-family: ui-monospace, monospace; line-height: 1.5; resize: vertical; }
+
+.email-item.is-selected { background: #eef4ff; box-shadow: inset 3px 0 #3273dc; }
+.email-item:focus-visible { outline: 3px solid #446bb0; outline-offset: -3px; }
+.content-area { min-width: 0; }
+.side-panel { flex-shrink: 0; }
+.side-panel .select, .side-panel select { width: 100%; max-width: 100%; }
+.content-wrapper > h1 { flex-wrap: wrap; gap: .5rem; }
+.email-item small { display: block; margin: .15rem 0; }

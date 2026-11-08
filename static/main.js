@@ -6,6 +6,9 @@ createApp({
   data() {
     return {
       authenticated: false,
+      authBusy: false,
+      authError: "",
+      summaryError: "",
       authMode: "login",
       user: null,
       quota: { remaining: 0, limit: 0 },
@@ -60,42 +63,37 @@ createApp({
     async refreshAll() {
       await Promise.all([this.fetchQuota(), this.fetchConfig(), this.fetchEmails()]);
     },
-    async doLogin() {
-      const r = await fetch("/api/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(this.loginForm),
-      });
-      if (!r.ok) return alert("Invalid credentials.");
-      const me = await r.json();
-      this.user = me;
-      this.authenticated = true;
-      await this.refreshAll();
-      if (this.isAdmin) {
-        await Promise.all([this.fetchAdminKeys(), this.fetchUsers()]);
+    async authenticate(mode) {
+      if (this.authBusy) return;
+      this.authBusy = true;
+      this.authError = "";
+      try {
+        const r = await fetch(`/api/${mode}`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(mode === "login" ? this.loginForm : this.registerForm),
+        });
+        const result = await this.safeJson(r);
+        if (!r.ok || !result) {
+          this.authError = result?.error || (mode === "login" ? "Login failed. Check your username and password." : "Registration failed.");
+          return;
+        }
+        this.user = result;
+        this.authenticated = true;
+        await this.refreshAll();
+        if (this.isAdmin) await Promise.all([this.fetchAdminKeys(), this.fetchUsers()]);
+      } catch {
+        this.authError = "Could not connect. Check your connection and try again.";
+      } finally {
+        this.authBusy = false;
       }
     },
-    async doRegister() {
-      const r = await fetch("/api/register", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(this.registerForm),
-      });
-      if (!r.ok) {
-        const j = await this.safeJson(r);
-        return alert(j && j.error ? j.error : "Registration failed.");
-      }
-      const me = await r.json();
-      this.user = me;
-      this.authenticated = true;
-      await this.refreshAll();
-      if (this.isAdmin) {
-        await Promise.all([this.fetchAdminKeys(), this.fetchUsers()]);
-      }
-    },
+    doLogin() { return this.authenticate("login"); },
+    doRegister() { return this.authenticate("register"); },
     async doLogout() {
       await fetch("/api/logout", { method: "POST" });
       this.authenticated = false;
+      this.loginForm = { username: "", password: "" };
+      this.authError = "";
       this.user = null;
       this.emails = [];
       this.inboxSummary = "";
@@ -152,6 +150,7 @@ createApp({
       if (!this.selectedEmail) return;
       this.editedBody = this.getEmailBody(this.selectedEmail);
       this.isEditing = true;
+      this.$nextTick(() => this.$refs.emailEditor?.focus());
     },
     saveEdits() {
       if (!this.selectedEmail) return;
@@ -164,29 +163,37 @@ createApp({
     },
 
     async summarizeInbox() {
+      if (this.loading) return;
       this.loading = true;
-      const documents = this.emails.map((e) => ({
-        subject: e.subject,
-        body: this.getEmailBody(e),
-      }));
-      const r = await fetch("/api/summarize", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          documents: documents.map(d => `Subject: ${d.subject || ''}\n\n${d.body || ''}`)
-        }),
-      });
-      this.loading = false;
+      this.summaryError = "";
+      try {
+        const documents = this.emails.map((e) => ({
+          subject: e.subject,
+          body: this.getEmailBody(e),
+        }));
+        const r = await fetch("/api/summarize", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            documents: documents.map(d => `Subject: ${d.subject || ''}\n\n${d.body || ''}`)
+          }),
+        });
 
-      if (r.status === 429) {
-        const j = await this.safeJson(r);
-        return alert(`Daily limit reached (${j && j.limit != null ? j.limit : "limit"}).`);
-      }
-      if (!r.ok) return;
 
-      const j = await r.json();
-      this.inboxSummary = j.summary || j.result || "";
-      await this.fetchQuota();
+        if (r.status === 429) {
+          const j = await this.safeJson(r);
+          this.summaryError = `Daily limit reached (${j && j.limit != null ? j.limit : "limit"}).`;
+          await this.fetchQuota();
+          return;
+        }
+        if (!r.ok) { this.summaryError = "Summary failed. Try again."; return; }
+
+        const j = await r.json();
+        this.inboxSummary = j.summary || j.result || "";
+        await this.fetchQuota();
+      } catch {
+        this.summaryError = "Could not load the summary. Check your connection and try again.";
+      } finally { this.loading = false; }
     },
     summarizeInboxDirect() {
       return this.summarizeInbox();
@@ -306,7 +313,12 @@ createApp({
       this.adminConsoleOpen = false;
     },
   },
+  watch: {
+    authMode() { this.authError = ""; this.$nextTick(() => document.querySelector('form input')?.focus()); },
+    authenticated(value) { if (!value) this.$nextTick(() => this.$refs.authUsername?.focus()); },
+  },
   mounted() {
+    this.$nextTick(() => this.$refs.authUsername?.focus());
     this.init();
   },
 }).mount("#app");
