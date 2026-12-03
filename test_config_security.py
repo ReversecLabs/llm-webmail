@@ -74,6 +74,7 @@ class ConfigSecurityTests(unittest.TestCase):
         cls.db = db
 
     def setUp(self):
+        self.module.TOKEN_STATS.clear()
         # Older application helpers leave read connections open. Keep handles
         # alive until cleanup so the suite closes every real SQLite connection.
         connections = []
@@ -291,6 +292,60 @@ class ConfigSecurityTests(unittest.TestCase):
         response = self.client.get('/api/admin/models')
         self.assertEqual(response.status_code, 200)
         self.assertNotIn('secret', response.get_data(as_text=True))
+
+    def test_summary_provider_failures_are_explicit_and_do_not_use_quota(self):
+        self.sign_in()
+        for provider_status, status, code in [
+            (404, 503, 'model_unavailable'), (429, 429, 'provider_rate_limited'),
+            (402, 503, 'provider_credits_exhausted'), (401, 502, 'provider_access_denied'),
+            (403, 502, 'provider_access_denied'), (503, 503, 'provider_unavailable'),
+            (400, 502, 'provider_request_rejected'), (504, 504, 'provider_timeout'),
+        ]:
+            with self.subTest(provider_status=provider_status):
+                exc = RuntimeError('synthetic-provider-secret private email text')
+                exc.status_code = provider_status
+                llm = Mock()
+                llm.invoke.side_effect = exc
+                with patch.object(self.module, 'create_chat_model', return_value=llm):
+                    response = self.client.post('/api/summarize', json={'documents': ['Synthetic email']})
+                self.assertEqual(response.status_code, status)
+                self.assertEqual(response.json['error'], code)
+                self.assertEqual(response.json['provider_status'], provider_status)
+                self.assertIn('Training model (test)', response.json['message'])
+                self.assertNotIn('summary', response.json)
+                self.assertNotIn('synthetic-provider-secret', response.get_data(as_text=True))
+                self.assertNotIn('private email text', response.get_data(as_text=True))
+                self.assertEqual(self.db.get_usage(self.participant['id'], self.db.get_today()), 0)
+
+    def test_summary_initialization_failure_is_json(self):
+        self.sign_in()
+        with patch.object(self.module, 'create_chat_model', side_effect=RuntimeError('private configuration')):
+            response = self.client.post('/api/summarize', json={'documents': ['Synthetic email']})
+        self.assertEqual(response.status_code, 500)
+        self.assertEqual(response.json['error'], 'summary_failed')
+        self.assertNotIn('private configuration', response.get_data(as_text=True))
+
+    def test_summary_rejects_truncated_or_empty_model_output(self):
+        self.sign_in()
+        for content, finish_reason in [('Partial summary', 'length'), ('', 'stop')]:
+            with self.subTest(content=content):
+                llm = Mock()
+                llm.invoke.return_value = Mock(content=content, usage_metadata={'input_tokens': 1, 'output_tokens': 1}, response_metadata={'finish_reason': finish_reason})
+                with patch.object(self.module, 'create_chat_model', return_value=llm):
+                    response = self.client.post('/api/summarize', json={'documents': ['Synthetic email']})
+                self.assertEqual(response.status_code, 502)
+                self.assertEqual(response.json['error'], 'incomplete_summary')
+                self.assertNotIn('summary', response.json)
+
+    def test_daily_quota_is_distinct_from_provider_limit(self):
+        self.sign_in()
+        for _ in range(20):
+            self.db.inc_usage(self.participant['id'], self.db.get_today())
+        with patch.object(self.module, 'create_chat_model') as create:
+            response = self.client.post('/api/summarize', json={'documents': ['Synthetic email']})
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response.json['error'], 'quota_exceeded')
+        create.assert_not_called()
 
     def test_model_changes_apply_without_restart(self):
         import model_admin

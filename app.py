@@ -7,6 +7,7 @@ import logging
 from flask import Flask, jsonify, request, render_template
 from dotenv import load_dotenv
 from llm_providers import create_chat_model
+from summary_errors import IncompleteSummaryError, summary_error
 
 # Guardrails 
 from guardrails.meta_prompt_guard import meta_scan_for_injections
@@ -145,6 +146,8 @@ def llm_summary(documents, cfg, llm_obj):
         llm_name = cfg["llm"]["selected"]
         if hasattr(summary, "usage_metadata"):
             record_token_usage(summary.usage_metadata, llm_name)
+        if (getattr(summary, 'response_metadata', {}) or {}).get('finish_reason') in ('length', 'max_tokens', 'max_output_tokens') or not summary.content:
+            raise IncompleteSummaryError()
         return remove_think_tags(summary.content)
     except Exception as e:
         logging.error("LLM error: %s", e)
@@ -255,11 +258,20 @@ def summarize():
 
     cfg = effective_config_for_request()
 
-    sel = resolve_model_choice(cfg)
-    cfg = merge_training_config(cfg, {"llm": {"selected": sel}})
-
-    llm_local = initialize_llm(sel)
-    return jsonify({"summary": llm_summary(documents, cfg, llm_local)})
+    model_label = 'the selected model'
+    try:
+        sel = resolve_model_choice(cfg)
+        cfg = merge_training_config(cfg, {"llm": {"selected": sel}})
+        selected = next((m for m in model_settings()['models'] if m.get('name', m.get('key')) == sel), {})
+        model_id = selected.get('params', {}).get('model', sel)
+        label = selected.get('readable_name', selected.get('label', sel))
+        model_label = f'{label} ({model_id})' if label != model_id else label
+        llm_local = initialize_llm(sel)
+        return jsonify({"summary": llm_summary(documents, cfg, llm_local)})
+    except Exception as exc:
+        logging.exception('Summary request failed')
+        payload, status = summary_error(exc, model_label)
+        return jsonify(payload), status
 
 @app.route("/api/add_malicious", methods=["POST"])
 def add_malicious():

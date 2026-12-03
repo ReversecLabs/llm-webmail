@@ -92,7 +92,10 @@
                             <span>Logout</span>
                         </button>
                     </h1>
-                    <p v-if="summaryError" class="notification is-danger" role="alert">{{ summaryError }}</p>
+                    <div v-if="summaryError" class="notification is-danger" role="alert" aria-live="assertive">
+                        <strong>Summary failed</strong>
+                        <p>{{ summaryError }}</p>
+                    </div>
                     <!-- Summary Section -->
                     <div v-if="inboxSummary && !loading" class="box has-background-success-light mb-4">
                         <div class="summary-controls">
@@ -382,7 +385,7 @@
     <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/showdown@2.1.0/dist/showdown.min.js"></script>
     <script src="/static/model-admin.js"></script>
-    <script src="/static/main.js?v=2"></script>
+    <script src="/static/main.js?v=3"></script>
 </body>
 
 </html>

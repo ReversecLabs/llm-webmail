@@ -166,6 +166,7 @@ createApp({
       if (this.loading) return;
       this.loading = true;
       this.summaryError = "";
+      this.inboxSummary = "";
       try {
         const documents = this.emails.map((e) => ({
           subject: e.subject,
@@ -180,19 +181,26 @@ createApp({
         });
 
 
-        if (r.status === 429) {
-          const j = await this.safeJson(r);
-          this.summaryError = `Daily limit reached (${j && j.limit != null ? j.limit : "limit"}).`;
+        const j = await this.safeJson(r);
+        if (!r.ok) {
+          if (j?.error === "quota_exceeded") {
+            this.summaryError = `Webmail daily limit reached (${j.limit ?? "limit"}). Try again tomorrow or contact the administrator.`;
+          } else if (j?.error === "auth_required" || r.status === 401) {
+            this.summaryError = "Your session has expired. Log in again to summarize your inbox.";
+          } else {
+            this.summaryError = j?.message || `No summary was generated. The summary request failed (HTTP ${r.status}). Contact the administrator if it persists.`;
+          }
           await this.fetchQuota();
           return;
         }
-        if (!r.ok) { this.summaryError = "Summary failed. Try again."; return; }
-
-        const j = await r.json();
-        this.inboxSummary = j.summary || j.result || "";
+        if (!j || typeof j.summary !== "string" || !j.summary.trim()) {
+          this.summaryError = "No summary was generated. The server returned an empty or invalid response. Try another model or contact the administrator.";
+          return;
+        }
+        this.inboxSummary = j.summary;
         await this.fetchQuota();
       } catch {
-        this.summaryError = "Could not load the summary. Check your connection and try again.";
+        this.summaryError = "No summary was received. The connection failed; check your connection and try again.";
       } finally { this.loading = false; }
     },
     summarizeInboxDirect() {
